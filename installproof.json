@@ -1,0 +1,12 @@
+{
+  "project": "Vespera",
+  "routes": [
+    {
+      "id": "aur",
+      "kind": "aur",
+      "source": "vespera",
+      "command": "vespera",
+      "timeoutSeconds": 1200
+    }
+  ]
+}
