@@ -1,5 +1,6 @@
 #include "LyricsService.h"
 
+#include <QCryptographicHash>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -11,6 +12,7 @@
 #include <QRegularExpression>
 #include <QSaveFile>
 #include <QStandardPaths>
+#include <QStringDecoder>
 #include <QTimer>
 #include <QUrl>
 #include <QUrlQuery>
@@ -26,6 +28,28 @@ constexpr qreal kIndexFudge = 0.1;
 const QByteArray kLrclibUa = "vespera (https://github.com/hamza-abdelmoumene/vespera)";
 const QByteArray kNetEaseUa =
     "Mozilla/5.0 (X11; Linux x86_64; rv:120.0) Gecko/20100101 Firefox/120.0";
+
+// QUrlQuery leaves "+" alone and servers read it as a space, so "Me + You" would
+// be searched as "Me   You". Encode values fully ourselves.
+void addParam(QUrlQuery &q, const char *key, const QString &value) {
+    q.addQueryItem(QLatin1String(key), QString::fromLatin1(QUrl::toPercentEncoding(value)));
+}
+
+// Whatever encoding the file's author used; Latin-1 can decode anything.
+QString decode(const QByteArray &bytes) {
+    if (bytes.startsWith("\xff\xfe") || bytes.startsWith("\xfe\xff"))
+        return QStringDecoder(QStringDecoder::Utf16).decode(bytes);
+    QStringDecoder utf8(QStringDecoder::Utf8);
+    const QString text = utf8.decode(bytes);
+    return utf8.hasError() ? QString::fromLatin1(bytes) : text;
+}
+
+QString readFile(const QString &path) {
+    QFile f(path);
+    // no lyric sheet is anywhere near this big; don't slurp a mislabelled file
+    if (path.isEmpty() || !f.open(QIODevice::ReadOnly) || f.size() > 1024 * 1024) return {};
+    return decode(f.readAll());
+}
 
 bool containsCi(const QString &hay, const QString &needle) {
     return hay.contains(needle, Qt::CaseInsensitive);
@@ -66,14 +90,30 @@ qreal LyricsService::timeForIndex(int index) const {
     return m_lines.at(index).time + m_offset;
 }
 
+qreal LyricsService::endForIndex(int index) const {
+    if (index < 0 || index + 1 >= m_lines.size()) return -1.0;
+    return m_lines.at(index + 1).time + m_offset;
+}
+
+QString LyricsService::lineAt(int index) const {
+    return index >= 0 && index < m_lines.size() ? m_lines.at(index).text : QString();
+}
+
+qreal LyricsService::wordsSung(int index, qreal time) const {
+    if (index < 0 || index >= m_lines.size()) return 0.0;
+    const qreal next = index + 1 < m_lines.size() ? m_lines.at(index + 1).time : -1.0;
+    return lrc::wordsSung(lrc::wordEdges(m_lines.at(index), next), time - m_offset);
+}
+
 void LyricsService::setTrack(const QString &artist, const QString &title, const QString &album,
-                             qreal duration) {
+                             qreal duration, const QString &fileUrl) {
     if (m_demo) return;
     const QString a = artist.trimmed();
     const QString t = title.trimmed();
     if (a == m_artist && t == m_title && album == m_album &&
-        qFuzzyCompare(duration + 1.0, m_duration + 1.0))
+        fileUrl == m_fileUrl && qFuzzyCompare(duration + 1.0, m_duration + 1.0))
         return;
+    m_fileUrl = fileUrl;
     m_artist = a;
     m_title = t;
     m_album = album;
@@ -88,6 +128,8 @@ void LyricsService::clearTrack() {
     m_title.clear();
     m_album.clear();
     m_duration = 0.0;
+    m_fileUrl.clear();
+    m_debounce->stop();
     emit trackChanged();
     clearLines();
     setLoading(false);
@@ -95,6 +137,7 @@ void LyricsService::clearTrack() {
 
 void LyricsService::refresh() {
     if (m_demo) return;
+    m_skipCache = true;
     scheduleLoad();
 }
 
@@ -117,7 +160,7 @@ void LyricsService::loadDemo() {
     const int n = int(sizeof(demo) / sizeof(demo[0]));
     QVector<LyricLine> lines;
     for (int i = 0; i < n; ++i)
-        lines.append(LyricLine{double(i) * 8.0, QLatin1String(demo[i])});
+        lines.append(LyricLine{double(i) * 8.0, QLatin1String(demo[i]), {}});
     m_offset = 0.0;
     setLines(std::move(lines));
     setLoading(false);
@@ -133,15 +176,63 @@ void LyricsService::doLoad() {
     }
     cancelInFlight();
     const int reqId = ++m_requestId;
-    setLoading(true);
-    clearLines();
 
     // restore persisted per-track offset
     m_settingFromPrefs = true;
     setOffset(m_map.value(trackKey()).toObject().value(QStringLiteral("offset")).toDouble(0.0));
     m_settingFromPrefs = false;
 
+    if (loadLocal()) {
+        setLoading(false);
+        return;
+    }
+    setLoading(true);
+    clearLines();
     tryLrclibGet(reqId);
+}
+
+// An .lrc beside the audio file, then our own cache. The user's own file always
+// wins, even on a resync: that is how they correct a bad match.
+bool LyricsService::loadLocal() {
+    const bool skipCache = std::exchange(m_skipCache, false);
+    const QUrl url(m_fileUrl);
+    if (url.isLocalFile()) {
+        const QFileInfo audio(url.toLocalFile());
+        const auto lines =
+            lrc::parse(readFile(audio.path() + QLatin1Char('/') + audio.completeBaseName() +
+                                QStringLiteral(".lrc")));
+        if (!lines.isEmpty()) {
+            setLines(lines);
+            return true;
+        }
+    }
+    if (skipCache) return false;
+    const auto lines = lrc::parse(readFile(cachePath()));
+    if (lines.isEmpty()) return false;
+    setLines(lines);
+    return true;
+}
+
+QString LyricsService::cachePath() const {
+    if (trackKey().isEmpty()) return {};
+    // Length is part of the key: the radio edit and the extended mix share a name
+    // but not their timing.
+    const QByteArray key =
+        (trackKey() + QLatin1Char('\n') + QString::number(qRound(m_duration))).toUtf8();
+    return QStandardPaths::writableLocation(QStandardPaths::CacheLocation) +
+           QStringLiteral("/lyrics/") +
+           QString::fromLatin1(QCryptographicHash::hash(key, QCryptographicHash::Sha1).toHex()) +
+           QStringLiteral(".lrc");
+}
+
+void LyricsService::found(const QString &lrcText, const QVector<LyricLine> &lines) {
+    setLines(lines);
+    setLoading(false);
+    const QString path = cachePath();
+    if (path.isEmpty()) return;
+    QDir().mkpath(QFileInfo(path).absolutePath());
+    QSaveFile out(path);
+    if (out.open(QIODevice::WriteOnly) && out.write(lrcText.toUtf8()) >= 0) out.commit();
 }
 
 QNetworkReply *LyricsService::getJson(const QUrl &url, const QByteArray &userAgent,
@@ -176,11 +267,11 @@ void LyricsService::cancelInFlight() {
 void LyricsService::tryLrclibGet(int reqId) {
     QUrl url(QStringLiteral("https://lrclib.net/api/get"));
     QUrlQuery q;
-    q.addQueryItem(QStringLiteral("track_name"), m_title);
-    q.addQueryItem(QStringLiteral("artist_name"), m_artist);
-    if (!m_album.isEmpty()) q.addQueryItem(QStringLiteral("album_name"), m_album);
+    addParam(q, "track_name", m_title);
+    addParam(q, "artist_name", m_artist);
+    if (!m_album.isEmpty()) addParam(q, "album_name", m_album);
     if (m_duration > 0)
-        q.addQueryItem(QStringLiteral("duration"), QString::number(qRound(m_duration)));
+        addParam(q, "duration", QString::number(qRound(m_duration)));
     url.setQuery(q);
 
     auto *reply = getJson(url, kLrclibUa);
@@ -194,10 +285,9 @@ void LyricsService::tryLrclibGet(int reqId) {
                          .object()
                          .value(QStringLiteral("syncedLyrics"))
                          .toString();
-        const auto lines = parseLrc(synced);
+        const auto lines = lrc::parse(synced);
         if (!lines.isEmpty()) {
-            setLines(lines);
-            setLoading(false);
+            found(synced, lines);
         } else {
             tryLrclibSearch(reqId);
         }
@@ -207,8 +297,8 @@ void LyricsService::tryLrclibGet(int reqId) {
 void LyricsService::tryLrclibSearch(int reqId) {
     QUrl url(QStringLiteral("https://lrclib.net/api/search"));
     QUrlQuery q;
-    q.addQueryItem(QStringLiteral("track_name"), m_title);
-    q.addQueryItem(QStringLiteral("artist_name"), m_artist);
+    addParam(q, "track_name", m_title);
+    addParam(q, "artist_name", m_artist);
     url.setQuery(q);
 
     auto *reply = getJson(url, kLrclibUa);
@@ -235,10 +325,9 @@ void LyricsService::tryLrclibSearch(int reqId) {
                 best = synced;
             }
         }
-        const auto lines = parseLrc(best);
+        const auto lines = lrc::parse(best);
         if (!lines.isEmpty()) {
-            setLines(lines);
-            setLoading(false);
+            found(best, lines);
         } else {
             tryNetEase(reqId);
         }
@@ -248,9 +337,9 @@ void LyricsService::tryLrclibSearch(int reqId) {
 void LyricsService::tryNetEase(int reqId) {
     QUrl url(QStringLiteral("https://music.163.com/api/search/get"));
     QUrlQuery q;
-    q.addQueryItem(QStringLiteral("s"), m_title + QLatin1Char(' ') + m_artist);
-    q.addQueryItem(QStringLiteral("type"), QStringLiteral("1"));
-    q.addQueryItem(QStringLiteral("limit"), QStringLiteral("5"));
+    addParam(q, "s", m_title + QLatin1Char(' ') + m_artist);
+    addParam(q, "type", QStringLiteral("1"));
+    addParam(q, "limit", QStringLiteral("5"));
     url.setQuery(q);
 
     auto *reply = getJson(url, kNetEaseUa, "https://music.163.com/");
@@ -285,27 +374,29 @@ void LyricsService::tryNetEase(int reqId) {
         }
         QUrl lurl(QStringLiteral("https://music.163.com/api/song/lyric"));
         QUrlQuery lq;
-        lq.addQueryItem(QStringLiteral("id"), QString::number(bestId));
-        lq.addQueryItem(QStringLiteral("lv"), QStringLiteral("1"));
-        lq.addQueryItem(QStringLiteral("kv"), QStringLiteral("1"));
-        lq.addQueryItem(QStringLiteral("tv"), QStringLiteral("-1"));
+        addParam(lq, "id", QString::number(bestId));
+        addParam(lq, "lv", QStringLiteral("1"));
+        addParam(lq, "kv", QStringLiteral("1"));
+        addParam(lq, "tv", QStringLiteral("-1"));
         lurl.setQuery(lq);
         auto *lr = getJson(lurl, kNetEaseUa, "https://music.163.com/");
         trackReply(reqId, lr);
         connect(lr, &QNetworkReply::finished, this, [this, lr, reqId] {
             lr->deleteLater();
             if (reqId != m_requestId) return;
-            QString lrc;
+            QString body;
             if (lr->error() == QNetworkReply::NoError)
-                lrc = QJsonDocument::fromJson(lr->readAll())
+                body = QJsonDocument::fromJson(lr->readAll())
                           .object()
                           .value(QStringLiteral("lrc"))
                           .toObject()
                           .value(QStringLiteral("lyric"))
                           .toString();
-            const auto lines = parseLrc(lrc);
-            if (!lines.isEmpty()) setLines(lines);
-            setLoading(false);
+            const auto lines = lrc::parse(body);
+            if (!lines.isEmpty())
+                found(body, lines);
+            else
+                setLoading(false);
         });
     });
 }
@@ -338,54 +429,6 @@ void LyricsService::clearLines() {
         m_hasLyrics = false;
         emit hasLyricsChanged();
     }
-}
-
-QVector<LyricLine> LyricsService::parseLrc(const QString &text) {
-    QVector<LyricLine> result;
-    if (text.isEmpty()) return result;
-
-    static const QRegularExpression timeRe(QStringLiteral("\\[(\\d+):(\\d+(?:\\.\\d+)?)\\]"));
-    static const QStringList creditKeywords = {
-        QStringLiteral("作词"),   QStringLiteral("作曲"),     QStringLiteral("编曲"),
-        QStringLiteral("制作"),   QStringLiteral("词："),     QStringLiteral("曲："),
-        QStringLiteral("Lyricist"), QStringLiteral("Composer"), QStringLiteral("Arranger"),
-        QStringLiteral("Producer"), QStringLiteral("Mixing"),   QStringLiteral("Mastering"),
-    };
-
-    const QStringList lines = text.split(QLatin1Char('\n'));
-    for (const QString &line : lines) {
-        QList<QRegularExpressionMatch> matches;
-        auto it = timeRe.globalMatch(line);
-        while (it.hasNext()) matches.append(it.next());
-        if (matches.isEmpty()) continue;
-
-        QString lyric = line;
-        lyric.replace(timeRe, QString());
-        lyric = lyric.trimmed();
-
-        const qreal firstTime =
-            matches.first().captured(1).toInt() * 60.0 + matches.first().captured(2).toDouble();
-        if (firstTime < 20.0) {
-            bool isCredit = false;
-            for (const QString &k : creditKeywords)
-                if (lyric.contains(k, Qt::CaseInsensitive)) {
-                    isCredit = true;
-                    break;
-                }
-            if (isCredit && (lyric.contains(QLatin1Char(':')) || lyric.contains(QChar(0xFF1A)) ||
-                             lyric.size() < 25))
-                continue;
-        }
-
-        for (const auto &m : std::as_const(matches)) {
-            const qreal t = m.captured(1).toInt() * 60.0 + m.captured(2).toDouble();
-            result.append(LyricLine{t, lyric});
-        }
-    }
-
-    std::sort(result.begin(), result.end(),
-              [](const LyricLine &a, const LyricLine &b) { return a.time < b.time; });
-    return result;
 }
 
 // ---- per-track offset persistence -----------------------------------------

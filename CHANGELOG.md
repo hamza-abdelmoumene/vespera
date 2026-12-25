@@ -6,6 +6,45 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-25
+
+### Added
+
+- **Karaoke**: words light up as they are sung, in the block-letter view and the list.
+  Word-timed lyrics are followed exactly; the rest are paced by syllable.
+- **Your night sky**: every song you listen to becomes a star, coloured by its album,
+  grouped by artist, brighter the more you play it. Kept only on your computer; switch
+  it off or clear it any time.
+- **Lyric cards**: `C`, the header button or `vespera card` saves the current line as a
+  picture and copies it.
+- **Line looping**: right-click a lyric, or press `L`, to repeat it.
+- **Sleep timer**: the moon in the header or `vespera sleep 30`. The music fades out and
+  pauses, and the volume comes back.
+- **Status output**: `vespera status`, with `--json`, `--waybar` and `--follow`.
+- **Offline lyrics**: anything fetched once is cached, and an `.lrc` beside a local file
+  is used first.
+- Volume on `↑` / `↓`. Inline (`data:`) cover art.
+- A test suite, and CI that opens the interface and runs the installer on Debian.
+
+### Fixed
+
+- **Lyrics in Korean, Arabic, Japanese, Cyrillic and other scripts showed an empty
+  panel** in block mode, the default. Accented letters now draw as block letters too.
+- **A media player that hung froze Vespera with it**, for up to 25 seconds at launch.
+  Nothing waits on a player any more.
+- A player that was already paused showed 0:00, and seeking while paused snapped back.
+- After the player closed, its cover stayed, or could even arrive late.
+- `playerctld` was treated as a second player and competed with the real one.
+- cava kept running for good if Vespera was killed, and never came back if it crashed.
+- Dragging an equalizer band started two EasyEffects processes per step.
+- Songs with `+` in their name were looked up wrongly. Lines with several timestamps
+  sharing word tags, `[offset:]` and old encodings are read properly, and a sung line
+  that merely contains a word like "mixing" is no longer dropped as a credit.
+- Wide covers (video thumbnails) were squashed on the disc.
+- The installer left out Qt's runtime modules on Debian and Ubuntu, so the app it built
+  could not start. It now also says so when Qt is too old.
+- The block letter `I` looked exactly like `]`.
+
 ## [0.2.1] - 2026-09-30
 
 ### Fixed
@@ -83,7 +122,8 @@ Initial release.
   AUR PKGBUILDs, Flatpak manifest, AppImage recipe, and CI that ships an
   AppImage and source tarball on tag.
 
-[Unreleased]: https://github.com/hamza-abdelmoumene/vespera/compare/v0.2.1...HEAD
+[Unreleased]: https://github.com/hamza-abdelmoumene/vespera/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/hamza-abdelmoumene/vespera/compare/v0.2.1...v0.3.0
 [0.2.1]: https://github.com/hamza-abdelmoumene/vespera/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/hamza-abdelmoumene/vespera/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/hamza-abdelmoumene/vespera/releases/tag/v0.1.0

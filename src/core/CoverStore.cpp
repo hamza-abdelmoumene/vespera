@@ -13,12 +13,18 @@ void CoverStore::setSource(const QImage &raw) {
     m_cache.clear();
     m_disc = QImage();
     if (raw.isNull()) {
+        m_large = QImage();
         m_raw = QImage();
         m_src = QImage();
     } else {
+        // Square crop first: covers from video sites are 16:9, and squashing
+        // them made an egg of everything on the disc.
+        const int side = std::min(raw.width(), raw.height());
+        m_large = raw.copy((raw.width() - side) / 2, (raw.height() - side) / 2, side, side)
+                      .convertToFormat(QImage::Format_ARGB32)
+                      .scaled(320, 320, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
         // one moderate downscale up front; per-radius levels come from this
-        m_raw = raw.convertToFormat(QImage::Format_ARGB32)
-                    .scaled(256, 256, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
+        m_raw = m_large.scaled(256, 256, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
         regrade();
     }
     ++m_rev;

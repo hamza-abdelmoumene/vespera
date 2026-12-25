@@ -54,7 +54,11 @@ install_deps() {
         *debian*|*ubuntu*|*pop*|*mint*|*elementary*)
             as_root apt-get update
             as_root apt-get install -y build-essential cmake ninja-build \
-                qt6-base-dev qt6-declarative-dev libqt6svg6 ;;
+                qt6-base-dev qt6-declarative-dev libqt6svg6 \
+                qml6-module-qtqml qml6-module-qtqml-workerscript qml6-module-qtcore \
+                qml6-module-qtquick qml6-module-qtquick-window qml6-module-qtquick-layouts \
+                qml6-module-qtquick-controls qml6-module-qtquick-templates \
+                qml6-module-qtquick-effects ;;
         *fedora*|*rhel*|*centos*|*rocky*|*almalinux*)
             as_root dnf install -y gcc-c++ cmake ninja-build \
                 qt6-qtbase-devel qt6-qtdeclarative-devel ;;
@@ -87,11 +91,18 @@ else
     git clone --depth 1 "$REPO" "$SRC"
 fi
 
+# Older Qt fails deep inside the build; say so up front instead.
+qt_version="$( { qmake6 -query QT_VERSION || pkg-config --modversion Qt6Core; } 2>/dev/null | head -n1)"
+if [ -n "$qt_version" ] && [ "$(printf '%s\n6.5\n' "$qt_version" | sort -V | head -n1)" != "6.5" ]; then
+    die "Vespera needs Qt 6.5 or newer and this system has $qt_version (Ubuntu 24.04, for
+       example). Use the AppImage instead: https://github.com/hamza-abdelmoumene/vespera/releases"
+fi
+
 GEN=""
 have ninja && GEN="-G Ninja"
 
 say "Configuring (prefix: $PREFIX)"
-cmake -S "$SRC" -B "$SRC/build" $GEN -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$PREFIX"
+cmake -S "$SRC" -B "$SRC/build" $GEN -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF -DCMAKE_INSTALL_PREFIX="$PREFIX"
 say "Building"
 cmake --build "$SRC/build" -j "$JOBS"
 

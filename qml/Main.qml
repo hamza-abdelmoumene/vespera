@@ -28,6 +28,7 @@ Window {
     readonly property bool onScreen: visible && Frames.onScreen
     property bool pickerOpen: false
     property bool helpOpen: false
+    property bool skyOpen: false
 
     // Per-mode geometry persistence (~/.config/vespera/vespera.conf).
     Settings {
@@ -40,7 +41,7 @@ Window {
 
     function pushTrack() {
         if (Player.hasPlayer)
-            Lyrics.setTrack(Player.artist, Player.title, Player.album, Player.length);
+            Lyrics.setTrack(Player.artist, Player.title, Player.album, Player.length, Player.fileUrl);
         else
             Lyrics.clearTrack();
     }
@@ -118,7 +119,8 @@ Window {
 
         Text {
             anchors.centerIn: parent
-            visible: Player.hasPlayer && !win.compact
+            // gives way to the buttons when the window is too narrow for both
+            visible: Player.hasPlayer && !win.compact && win.width > 760
             text: Player.playerName
             textFormat: Text.PlainText
             color: Theme.alpha(Style.text, 0.5)
@@ -132,6 +134,91 @@ Window {
             anchors.right: parent.right
             anchors.rightMargin: Theme.s4
             spacing: Theme.s3
+
+            // sleep timer: 15 → 30 → 60 minutes → off
+            ChromeIcon {
+                id: sleepChrome
+                width: Sleep.active ? 22 + sleepLeft.width + 4 : 22
+                tip: Sleep.active ? "Sleep timer: music fades out in " + sleepLeft.text
+                                  : "Sleep timer"
+                onTapped: Sleep.cycle()
+                Canvas {
+                    id: moon
+                    anchors { left: parent.left; leftMargin: 3; verticalCenter: parent.verticalCenter }
+                    width: 16; height: 16
+                    property bool on: Sleep.active
+                    property bool hot: sleepChrome.hovered
+                    onOnChanged: requestPaint()
+                    onHotChanged: requestPaint()
+                    onPaint: {
+                        const ctx = getContext("2d");
+                        ctx.reset();
+                        // a crescent: one disc with another bitten out of it
+                        ctx.fillStyle = on ? Style.accent : Theme.alpha(Style.text, hot ? 0.95 : 0.6);
+                        ctx.beginPath(); ctx.arc(7.5, 8.5, 6, 0, Math.PI * 2); ctx.fill();
+                        ctx.globalCompositeOperation = "destination-out";
+                        ctx.fillStyle = "#000";
+                        ctx.beginPath(); ctx.arc(10.6, 5.8, 5.2, 0, Math.PI * 2); ctx.fill();
+                    }
+                    Connections { target: Style; function onChanged() { moon.requestPaint(); } }
+                }
+                Text {
+                    id: sleepLeft
+                    visible: Sleep.active
+                    anchors { left: moon.right; leftMargin: 3; verticalCenter: parent.verticalCenter }
+                    text: Sleep.remaining > 60 ? Math.ceil(Sleep.remaining / 60) + "m" : Sleep.remaining + "s"
+                    color: Style.accent
+                    font.family: Style.monoFamily
+                    font.pixelSize: Theme.fCaption
+                }
+            }
+
+            // save the line being sung as a picture
+            ChromeIcon {
+                id: cardChrome
+                visible: !win.compact && Player.hasPlayer
+                tip: "Save lyric card"
+                onTapped: Cards.save()
+                Item {
+                    anchors.centerIn: parent
+                    width: 15; height: 15
+                    readonly property color ink: Theme.alpha(Style.text, cardChrome.hovered ? 0.95 : 0.6)
+                    Rectangle {
+                        anchors.fill: parent
+                        radius: 3; color: "transparent"
+                        border.width: 1.5; border.color: parent.ink
+                    }
+                    Rectangle { x: 4; y: 5; width: 7; height: 1.5; color: parent.ink }
+                    Rectangle { x: 4; y: 8.5; width: 4.5; height: 1.5; color: parent.ink }
+                }
+            }
+
+            // the listening journal
+            ChromeIcon {
+                id: skyChrome
+                tip: "Your night sky"
+                onTapped: win.skyOpen = true
+                Canvas {
+                    id: starIcon
+                    anchors.centerIn: parent
+                    width: 16; height: 16
+                    property bool hot: skyChrome.hovered
+                    onHotChanged: requestPaint()
+                    onPaint: {
+                        const ctx = getContext("2d");
+                        ctx.reset();
+                        ctx.fillStyle = Theme.alpha(Style.text, hot ? 0.95 : 0.6);
+                        ctx.beginPath();
+                        ctx.moveTo(8, 1);
+                        ctx.quadraticCurveTo(8.6, 7.4, 15, 8);
+                        ctx.quadraticCurveTo(8.6, 8.6, 8, 15);
+                        ctx.quadraticCurveTo(7.4, 8.6, 1, 8);
+                        ctx.quadraticCurveTo(7.4, 7.4, 8, 1);
+                        ctx.fill();
+                    }
+                    Connections { target: Style; function onChanged() { starIcon.requestPaint(); } }
+                }
+            }
 
             // help / tutorial
             ChromeIcon {
@@ -338,10 +425,19 @@ Window {
         }
 
         LyricsPanel {
+            id: lyricsPanel
             visible: win.showLyrics
             Layout.fillHeight: true
             Layout.preferredWidth: Math.max(300, Math.min(430, Math.round(win.width * 0.28)))
         }
+    }
+
+    NightSky {
+        anchors.fill: parent
+        z: 18
+        open: win.skyOpen
+        animate: win.onScreen
+        onRequestClose: win.skyOpen = false
     }
 
     // theme picker overlay (above everything, incl. floating notes)
@@ -363,13 +459,29 @@ Window {
         }
     }
 
+    Toast { id: toast; z: 40 }
+    Connections {
+        target: Cards
+        function onSaved(path) { toast.show("Saved and copied: " + path); }
+        function onFailed(reason) { toast.show("No card: " + reason); }
+    }
+    Connections {
+        target: Sleep
+        function onFinished() { toast.show("Good night. The music is paused."); }
+    }
+
     // keyboard shortcuts (match the reference popup)
     Shortcut { sequence: "Space"; onActivated: Player.playPause() }
     Shortcut { sequence: "Right"; onActivated: if (Player.canSeek) Player.seekBy(5) }
     Shortcut { sequence: "Left"; onActivated: if (Player.canSeek) Player.seekBy(-5) }
     Shortcut { sequences: ["N", "Media Next"]; onActivated: Player.next() }
     Shortcut { sequences: ["P", "Media Previous"]; onActivated: Player.previous() }
-    Shortcut { sequence: "Escape"; onActivated: { if (win.helpOpen) { win.helpOpen = false; Style.tutorialSeen = true; } win.pickerOpen = false; } }
+    Shortcut { sequence: "Escape"; onActivated: { if (win.helpOpen) { win.helpOpen = false; Style.tutorialSeen = true; } win.pickerOpen = false; win.skyOpen = false; } }
+    Shortcut { sequence: "L"; onActivated: if (win.showLyrics || Player.looping) lyricsPanel.toggleLoopCurrent() }
+    Shortcut { sequence: "C"; onActivated: Cards.save() }
+    Shortcut { sequence: "S"; onActivated: win.skyOpen = !win.skyOpen }
+    Shortcut { sequence: "Up"; onActivated: Player.setVolume(Math.min(1, Player.volume + 0.05)) }
+    Shortcut { sequence: "Down"; onActivated: Player.setVolume(Math.max(0, Player.volume - 0.05)) }
     Shortcut { sequences: ["?", "F1"]; onActivated: win.helpOpen = true }
 
     Connections {

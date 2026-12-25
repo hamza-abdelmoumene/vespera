@@ -4,7 +4,8 @@
 #include <QDBusConnection>
 #include <QDBusMessage>
 #include <QDBusObjectPath>
-#include <QDBusReply>
+#include <QDBusPendingCallWatcher>
+#include <QDBusPendingReply>
 #include <QDBusVariant>
 #include <QStringList>
 
@@ -15,6 +16,7 @@ constexpr auto kPath = "/org/mpris/MediaPlayer2";
 constexpr auto kAppIface = "org.mpris.MediaPlayer2";
 constexpr auto kPlayerIface = "org.mpris.MediaPlayer2.Player";
 constexpr auto kPropsIface = "org.freedesktop.DBus.Properties";
+constexpr int kTimeoutMs = 2000;
 
 // Unwrap a QDBusVariant / QDBusArgument-wrapped scalar into a plain QVariant.
 QVariant unwrap(const QVariant &v) {
@@ -71,29 +73,25 @@ MprisPlayer::MprisPlayer(const QString &service, QObject *parent)
 }
 
 void MprisPlayer::refreshAll() {
-    auto bus = QDBusConnection::sessionBus();
+    getAll(kAppIface);
+    getAll(kPlayerIface);
+}
 
-    // Application-level identity.
-    {
-        QDBusMessage msg = QDBusMessage::createMethodCall(m_service, kPath, kPropsIface,
-                                                          QStringLiteral("GetAll"));
-        msg << QString::fromLatin1(kAppIface);
-        const QDBusReply<QVariantMap> reply = bus.call(msg);
-        if (reply.isValid()) {
-            const QVariantMap m = reply.value();
-            m_identity = unwrap(m.value(QStringLiteral("Identity"))).toString();
-            m_desktopEntry = unwrap(m.value(QStringLiteral("DesktopEntry"))).toString();
-        }
-    }
-
-    // Player state.
-    {
-        QDBusMessage msg = QDBusMessage::createMethodCall(m_service, kPath, kPropsIface,
-                                                          QStringLiteral("GetAll"));
-        msg << QString::fromLatin1(kPlayerIface);
-        const QDBusReply<QVariantMap> reply = bus.call(msg);
-        if (reply.isValid()) applyPlayerProps(reply.value());
-    }
+// Asynchronous on purpose. These used to block, so one frozen player on the bus
+// held up Vespera's own launch for D-Bus's default 25 seconds.
+void MprisPlayer::getAll(const char *interface) {
+    QDBusMessage msg = QDBusMessage::createMethodCall(m_service, kPath, kPropsIface,
+                                                      QStringLiteral("GetAll"));
+    msg << QString::fromLatin1(interface);
+    auto *watcher = new QDBusPendingCallWatcher(
+        QDBusConnection::sessionBus().asyncCall(msg, kTimeoutMs), this);
+    const QString iface = QString::fromLatin1(interface);
+    connect(watcher, &QDBusPendingCallWatcher::finished, this,
+            [this, iface](QDBusPendingCallWatcher *w) {
+                w->deleteLater();
+                const QDBusPendingReply<QVariantMap> reply = *w;
+                if (!reply.isError()) onPropertiesChanged(iface, reply.value(), {});
+            });
 }
 
 void MprisPlayer::applyPlayerProps(const QVariantMap &props) {
@@ -151,6 +149,7 @@ void MprisPlayer::onPropertiesChanged(const QString &interface, const QVariantMa
             m_identity = unwrap(changed.value(QStringLiteral("Identity"))).toString();
         if (changed.contains(QStringLiteral("DesktopEntry")))
             m_desktopEntry = unwrap(changed.value(QStringLiteral("DesktopEntry"))).toString();
+        emit this->changed();  // the name and the ranking both depend on these
     }
 }
 
@@ -179,18 +178,30 @@ QString MprisPlayer::trackId() const {
     return demarshalObjectPath(m_metadata.value(QStringLiteral("mpris:trackid")));
 }
 
+QString MprisPlayer::fileUrl() const {
+    return unwrap(m_metadata.value(QStringLiteral("xesam:url"))).toString();
+}
+
 double MprisPlayer::lengthSeconds() const {
     return double(unwrap(m_metadata.value(QStringLiteral("mpris:length"))).toLongLong()) / 1e6;
 }
 
-double MprisPlayer::positionSeconds() {
-    auto bus = QDBusConnection::sessionBus();
+void MprisPlayer::requestPosition() {
+    if (m_positionPending) return;  // still waiting: don't queue up behind a slow player
+    m_positionPending = true;
     QDBusMessage msg =
         QDBusMessage::createMethodCall(m_service, kPath, kPropsIface, QStringLiteral("Get"));
     msg << QString::fromLatin1(kPlayerIface) << QStringLiteral("Position");
-    const QDBusMessage reply = bus.call(msg, QDBus::Block, 400);
-    if (reply.type() != QDBusMessage::ReplyMessage || reply.arguments().isEmpty()) return -1.0;
-    return double(unwrap(reply.arguments().first()).toLongLong()) / 1e6;
+    auto *watcher = new QDBusPendingCallWatcher(
+        QDBusConnection::sessionBus().asyncCall(msg, kTimeoutMs), this);
+    connect(watcher, &QDBusPendingCallWatcher::finished, this,
+            [this](QDBusPendingCallWatcher *w) {
+                w->deleteLater();
+                m_positionPending = false;
+                const QDBusPendingReply<QDBusVariant> reply = *w;
+                if (!reply.isError())
+                    emit positionRead(double(reply.value().variant().toLongLong()) / 1e6);
+            });
 }
 
 void MprisPlayer::playPause() {
@@ -219,18 +230,19 @@ void MprisPlayer::seekBy(double seconds) {
     bus.asyncCall(msg);
 }
 
-void MprisPlayer::seekTo(double seconds) {
+void MprisPlayer::seekTo(double seconds, double from) {
+    seconds = qMax(0.0, seconds);
     const QString id = trackId();
-    if (id.isEmpty()) {
-        const double cur = positionSeconds();
-        if (cur >= 0) seekBy(seconds - cur);
+    // SetPosition needs a valid track path; without one, seek by the difference.
+    if (!id.startsWith(QLatin1Char('/')) ||
+        id == QLatin1String("/org/mpris/MediaPlayer2/TrackList/NoTrack")) {
+        seekBy(seconds - from);
         return;
     }
-    auto bus = QDBusConnection::sessionBus();
     QDBusMessage msg = QDBusMessage::createMethodCall(m_service, kPath, kPlayerIface,
                                                       QStringLiteral("SetPosition"));
     msg << QVariant::fromValue(QDBusObjectPath(id)) << qlonglong(seconds * 1e6);
-    bus.asyncCall(msg);
+    QDBusConnection::sessionBus().asyncCall(msg);
 }
 
 }  // namespace vespera

@@ -29,6 +29,7 @@ public:
     QString album() const;
     QString artUrl() const;
     QString trackId() const;
+    QString fileUrl() const;       // xesam:url — file:// for local playback
     double lengthSeconds() const;  // from mpris:length (microseconds)
     bool hasTrack() const { return !title().isEmpty() || !artUrl().isEmpty(); }
 
@@ -44,18 +45,22 @@ public:
     void setShuffle(bool on);
     void setLoopStatus(const QString &status);
 
-    // Fetch the live position (seconds). Returns -1 on failure.
-    double positionSeconds();
+    // Ask for the live position; the answer arrives as positionRead(). Never
+    // blocks: a player that hangs must not take our window down with it.
+    void requestPosition();
 
     void playPause();
     void next();
     void previous();
     void seekBy(double seconds);   // relative
-    void seekTo(double seconds);   // absolute (uses SetPosition + trackid)
+    // Absolute (SetPosition + trackid). `from` is the current position, used only
+    // by players that give no usable track id.
+    void seekTo(double seconds, double from);
 
 signals:
     void changed();               // metadata / status / capabilities changed
     void seeked(double seconds);  // player reported a new position
+    void positionRead(double seconds);  // answer to requestPosition()
 
 private slots:
     void onPropertiesChanged(const QString &interface,
@@ -65,6 +70,7 @@ private slots:
 
 private:
     void refreshAll();
+    void getAll(const char *interface);
     void applyPlayerProps(const QVariantMap &props);
     void setPlayerProp(const QString &name, const QVariant &value);
 
@@ -73,6 +79,7 @@ private:
     QString m_desktopEntry;
     QString m_status = QStringLiteral("Stopped");
     QVariantMap m_metadata;
+    bool m_positionPending = false;
     bool m_canGoNext = false;
     bool m_canGoPrevious = false;
     bool m_canSeek = false;

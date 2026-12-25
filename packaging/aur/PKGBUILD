@@ -1,12 +1,12 @@
 # Maintainer: Hamza Abdelmoumene <250554870+hamza-abdelmoumene@users.noreply.github.com>
 pkgname=vespera
-pkgver=0.2.1
-pkgrel=2
-pkgdesc="Standalone music player companion: MPRIS control, synced lyrics, visualizer and equalizer"
+pkgver=0.3.0
+pkgrel=1
+pkgdesc="Standalone music player companion: karaoke lyrics, album-coloured themes, visualizer and equalizer"
 arch=('x86_64' 'aarch64')
 url="https://github.com/hamza-abdelmoumene/vespera"
 license=('MIT')
-depends=('qt6-base' 'qt6-declarative')
+depends=('gcc-libs' 'glibc' 'hicolor-icon-theme' 'qt6-base' 'qt6-declarative')
 makedepends=('cmake' 'ninja')
 optdepends=('cava: audio visualizer'
             'easyeffects: 10-band equalizer')
@@ -19,6 +19,10 @@ build() {
         -DCMAKE_BUILD_TYPE=Release \
         -DCMAKE_INSTALL_PREFIX=/usr
     cmake --build build
+}
+
+check() {
+    ctest --test-dir build --output-on-failure
 }
 
 package() {

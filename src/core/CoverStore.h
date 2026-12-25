@@ -18,6 +18,7 @@
 #include <QHash>
 #include <QImage>
 #include <QMutex>
+#include <QMutexLocker>
 #include <QObject>
 #include <QString>
 
@@ -53,6 +54,12 @@ public:
     // Uses the ungraded art — the record shows the true cover.
     QImage disc();
 
+    // The true cover, downscaled but ungraded. Null when the track has no art.
+    QImage original() const {
+        QMutexLocker lock(&m_mtx);
+        return m_large.isNull() ? m_raw : m_large;
+    }
+
 signals:
     void revChanged();
 
@@ -60,6 +67,7 @@ private:
     void regrade();               // m_raw -> m_src with the grade applied (lock held)
 
     mutable QMutex m_mtx;
+    QImage m_large;               // a print-size copy for lyric cards
     QImage m_raw;                 // smoothed, downscaled source (<=256px), ungraded
     QImage m_src;                 // graded source the blur levels derive from
     QHash<int, QImage> m_cache;   // small-size -> blurred square

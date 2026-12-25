@@ -10,10 +10,10 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Install build tools
-        run: sudo apt-get update && sudo apt-get install -y cmake ninja-build libgl1-mesa-dev
+        run: sudo apt-get update && sudo apt-get install -y cmake ninja-build libgl1-mesa-dev dbus libxkbcommon0 libegl1
 
       - name: Install Qt 6
         uses: jurplel/install-qt-action@v4
@@ -27,7 +27,34 @@ jobs:
       - name: Build
         run: cmake --build build
 
+      - name: Tests
+        run: ctest --test-dir build --output-on-failure
+
+      - name: The interface loads and draws
+        run: |
+          QT_QPA_PLATFORM=offscreen ./build/vespera --capture 1180 760 shot.png demo 2>&1 | tee log.txt
+          test -s shot.png
+          ! grep -E "ReferenceError|TypeError|is not (a type|defined|installed)" log.txt
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: screenshot
+          path: shot.png
+
       - name: Smoke test
         run: |
           ./build/vespera --version
           QT_QPA_PLATFORM=offscreen ./build/vespera doctor
+
+  installer:
+    # The one-line installer, on a distro that splits Qt into many packages.
+    runs-on: ubuntu-latest
+    container: debian:trixie
+    steps:
+      - uses: actions/checkout@v7
+      - run: apt-get update && apt-get install -y dbus
+      - run: ./install.sh --prefix=/usr/local
+      - run: |
+          QT_QPA_PLATFORM=offscreen vespera --capture 1180 760 /tmp/shot.png demo 2>&1 | tee /tmp/log.txt
+          test -s /tmp/shot.png
+          ! grep -E "ReferenceError|TypeError|is not (a type|defined|installed)" /tmp/log.txt

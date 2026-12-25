@@ -39,6 +39,7 @@ private:
     void stop();
     void writeConfig();
     void onReadyRead();
+    void onExited();
 
     bool m_available = false;
     bool m_active = false;
@@ -48,6 +49,7 @@ private:
     QString m_configPath;
     QProcess *m_proc = nullptr;
     QByteArray m_buffer;
+    int m_failures = 0;  // consecutive early exits; backs the restarts off
 };
 
 }  // namespace vespera

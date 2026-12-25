@@ -37,6 +37,17 @@ constexpr Preset kPresets[] = {
     {"Jazz", {3, 3, 1, 1, 1, 1, 2, 1, 2, 3}},
     {"Classic", {0, 1, 2, 2, 2, 2, 1, 2, 3, 4}},
 };
+
+// EasyEffects outlives us, so it must not hold on to our terminal or pipe.
+void launch(const QStringList &args) {
+    QProcess p;
+    p.setProgram(QStringLiteral("easyeffects"));
+    p.setArguments(args);
+    p.setStandardInputFile(QProcess::nullDevice());
+    p.setStandardOutputFile(QProcess::nullDevice());
+    p.setStandardErrorFile(QProcess::nullDevice());
+    p.startDetached();
+}
 }  // namespace
 
 EqService::EqService(QObject *parent) : QObject(parent) {
@@ -51,7 +62,21 @@ EqService::EqService(QObject *parent) : QObject(parent) {
     m_presetPath =
         data + QStringLiteral("/easyeffects/output/") + QLatin1String(kPresetName) + QStringLiteral(".json");
 
+    m_applyTimer = new QTimer(this);
+    m_applyTimer->setSingleShot(true);
+    m_applyTimer->setInterval(140);
+    connect(m_applyTimer, &QTimer::timeout, this, &EqService::push);
+    m_loadTimer = new QTimer(this);
+    m_loadTimer->setSingleShot(true);
+    connect(m_loadTimer, &QTimer::timeout, this, [] {
+        launch({QStringLiteral("-l"), QLatin1String(kPresetName)});
+    });
+
     loadState();
+}
+
+EqService::~EqService() {
+    if (m_applyTimer->isActive()) push();  // closed mid-drag: don't lose the last move
 }
 
 QVariantList EqService::bands() const {
@@ -74,7 +99,6 @@ void EqService::setBand(int idx, int gain) {
     m_preset = QStringLiteral("Custom");
     emit bandsChanged();
     emit presetChanged();
-    saveState();
     apply();
 }
 
@@ -85,7 +109,6 @@ void EqService::applyPreset(const QString &name) {
             m_preset = QLatin1String(p.name);
             emit bandsChanged();
             emit presetChanged();
-            saveState();
             apply();
             return;
         }
@@ -93,6 +116,7 @@ void EqService::applyPreset(const QString &name) {
 }
 
 void EqService::loadDemo() {
+    m_demo = true;
     static const int vocal[10] = {-2, -1, 1, 3, 5, 5, 4, 2, 1, 0};
     for (int i = 0; i < 10; ++i) m_gains[i] = vocal[i];
     m_preset = QStringLiteral("Vocal");
@@ -123,6 +147,11 @@ void EqService::saveState() {
 }
 
 void EqService::apply() {
+    if (!m_demo) m_applyTimer->start();
+}
+
+void EqService::push() {
+    saveState();
     if (!m_available) return;
 
     // Build the 32-band EasyEffects equalizer preset.
@@ -175,12 +204,13 @@ void EqService::apply() {
     // Keep this flag even though EasyEffects 8 marks it deprecated: its
     // replacement, --service-mode, forwards to the running instance and pops
     // its window up on every EQ change (checked on 8.2.9); this one stays quiet.
-    const QString exe = QStringLiteral("easyeffects");
-    const QString presetName = QLatin1String(kPresetName);
-    QProcess::startDetached(exe, {QStringLiteral("--gapplication-service")});
-    QTimer::singleShot(900, this, [exe, presetName]() {
-        QProcess::startDetached(exe, {QStringLiteral("-l"), presetName});
-    });
+    if (!m_serviceStarted) {
+        m_serviceStarted = true;
+        launch({QStringLiteral("--gapplication-service")});
+        m_loadTimer->start(900);  // it needs a moment to come up the first time
+    } else if (!m_loadTimer->isActive()) {
+        m_loadTimer->start(0);
+    }
 }
 
 }  // namespace vespera

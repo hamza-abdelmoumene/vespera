@@ -13,7 +13,7 @@ jobs:
     env:
       APPIMAGE_EXTRACT_AND_RUN: 1
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Install deps
         run: sudo apt-get update && sudo apt-get install -y cmake ninja-build libgl1-mesa-dev libfuse2 wget file
@@ -32,7 +32,7 @@ jobs:
 
       - name: Build AppImage
         run: |
-          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF -DCMAKE_INSTALL_PREFIX=/usr
           cmake --build build
           DESTDIR="$PWD/AppDir" cmake --install build
           export QML_SOURCES_PATHS="$PWD/qml"
@@ -46,7 +46,7 @@ jobs:
           git archive --format=tar.gz --prefix="vespera-$v/" -o "vespera-$v.tar.gz" HEAD
 
       - name: Publish release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           generate_release_notes: true
           files: |
