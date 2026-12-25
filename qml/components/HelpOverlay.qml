@@ -21,11 +21,13 @@ Item {
         { kind: "customize", title: "Customise everything",
           body: "Open Settings (the ◈ button) to tune it to taste: cover presence, floating orbs, background transparency, glass frost & blur, glow strength, accent shift, motion, and more. Every slider is live." },
         { kind: "lyrics",   title: "Sing along, your way",
-          body: "Synced lyrics as a scrolling list you can click to seek — or as big ASCII block letters, karaoke style. Toggle from the Lyrics header, or hide the pane entirely to go full-width." },
+          body: "Synced lyrics as a scrolling list you can click to seek — or as big ASCII block letters, karaoke style. Words light up as they are sung. Right-click a line to loop it, or save it as a picture with C." },
+        { kind: "welcome",  title: "Your night sky",
+          body: "Every song you listen to becomes a star, coloured by its album and brighter the more you play it. Open it with the ✦ button. It is kept on this computer only, and you can switch it off in Settings." },
         { kind: "eq",       title: "Shape the sound",
           body: "A 10-band equaliser with presets (Bass, Vocal, Rock…). Every change ripples across the bands as a smooth lightning sweep — turn the effect off in Settings if you'd rather keep it calm." },
         { kind: "shortcuts", title: "Handy shortcuts",
-          body: "Space play/pause · ← / → seek · N / P next & previous · Esc close menus. Compact mode and the lyrics toggle live in the header. Press ? any time to see this again." }
+          body: "Space play/pause · ← / → seek · ↑ / ↓ volume · N / P next & previous · L loop this line · C save a card · S night sky. The moon in the header fades the music out while you fall asleep. Press ? any time to see this again." }
     ]
     readonly property var cur: pages[page]
 

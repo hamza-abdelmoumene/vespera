@@ -10,6 +10,7 @@
 #include <QUrl>
 #include <QVariantAnimation>
 #include <algorithm>
+#include <cmath>
 
 #include "MprisPlayer.h"
 
@@ -17,6 +18,11 @@ namespace vespera {
 
 namespace {
 const QString kMprisPrefix = QStringLiteral("org.mpris.MediaPlayer2.");
+// playerctld republishes whichever player was used last. Following it as well
+// as the player itself means two copies of one song competing to be active.
+const QString kProxy = QStringLiteral("org.mpris.MediaPlayer2.playerctld");
+constexpr int kPollMs = 500;
+constexpr int kLoopPollMs = 80;  // tight enough that a loop's seam isn't heard
 
 bool looksLikeBrowser(const QString &haystack) {
     static const char *needles[] = {"chrom",  "firefox", "mozilla", "brave", "edge",
@@ -46,7 +52,7 @@ Palette lerpPalette(const Palette &a, const Palette &b, double t) {
 MprisController::MprisController(QObject *parent) : QObject(parent) {
     m_net = new QNetworkAccessManager(this);
 
-    m_posTimer.setInterval(500);
+    m_posTimer.setInterval(kPollMs);
     connect(&m_posTimer, &QTimer::timeout, this, &MprisController::pollPosition);
 
     auto bus = QDBusConnection::sessionBus();
@@ -69,11 +75,12 @@ void MprisController::refreshPlayers() {
 }
 
 void MprisController::addPlayer(const QString &service) {
-    if (m_players.contains(service)) return;
+    if (service == kProxy || m_players.contains(service)) return;
     auto *p = new MprisPlayer(service, this);
     m_players.insert(service, p);
     connect(p, &MprisPlayer::changed, this, &MprisController::onPlayerChanged);
     connect(p, &MprisPlayer::seeked, this, &MprisController::onPlayerSeeked);
+    connect(p, &MprisPlayer::positionRead, this, &MprisController::onPositionRead);
     emit playersChanged();
 }
 
@@ -86,13 +93,9 @@ void MprisController::removePlayer(const QString &service) {
     p->deleteLater();
     emit playersChanged();
     chooseActive();
-    if (!m_active) {
-        applyPalette(PaletteExtractor::defaults());
-        m_position = 0.0;
-        emit activeChanged();
-        emit positionChanged();
-        managePolling();
-    }
+    // chooseActive() saw "nothing" replaced by "nothing" and stayed quiet. Going
+    // through the normal switch also drops the old cover and any art still loading.
+    if (!m_active) onActiveSwitched();
 }
 
 void MprisController::onNameOwnerChanged(const QString &name, const QString &oldOwner,
@@ -145,10 +148,10 @@ void MprisController::chooseActive() {
 void MprisController::onActiveSwitched() {
     if (m_demo) return;
     m_lastArtUrl = m_active ? m_active->artUrl() : QString();
-    m_position = 0.0;
+    clearLoop();
     fetchArt();
     emit activeChanged();
-    emit positionChanged();
+    setPosition(0.0);
     managePolling();
 }
 
@@ -162,6 +165,7 @@ void MprisController::onPlayerChanged() {
 
 void MprisController::handleActiveUpdate() {
     if (m_demo || !m_active) return;
+    if (looping() && m_loopTrack != m_active->trackId() + m_active->title()) clearLoop();
     const QString url = m_active->artUrl();
     if (url != m_lastArtUrl) {
         m_lastArtUrl = url;
@@ -173,26 +177,70 @@ void MprisController::handleActiveUpdate() {
 
 void MprisController::onPlayerSeeked(double seconds) {
     if (m_demo || qobject_cast<MprisPlayer *>(sender()) != m_active) return;
+    // Jumping elsewhere is how a listener says they are done with the loop.
+    if (looping() && (seconds < m_loopStart - 1.0 || seconds > m_loopEnd + 1.0)) clearLoop();
+    setPosition(seconds);
+}
+
+void MprisController::setPosition(double seconds) {
     m_position = seconds;
+    m_positionAge.restart();
     emit positionChanged();
+}
+
+double MprisController::livePosition() const {
+    if (m_demo || !playing() || !m_positionAge.isValid()) return m_position;
+    const double now = m_position + double(m_positionAge.elapsed()) / 1000.0;
+    return length() > 0 ? std::min(now, length()) : now;
 }
 
 void MprisController::managePolling() {
     if (m_active && m_active->isPlaying()) {
+        m_posTimer.setInterval(looping() ? kLoopPollMs : kPollMs);
         if (!m_posTimer.isActive()) m_posTimer.start();
-        pollPosition();
     } else {
         m_posTimer.stop();
     }
+    // Once even when paused: a player that was already paused when we started
+    // would otherwise read 0:00 until someone pressed play.
+    pollPosition();
 }
 
 void MprisController::pollPosition() {
     if (m_demo || !m_active) return;
-    const double pos = m_active->positionSeconds();
-    if (pos >= 0.0) {
-        m_position = pos;
-        emit positionChanged();
+    // The seam of a loop is decided on our own clock, not on the round trip.
+    if (looping() && m_active->isPlaying() && livePosition() >= m_loopEnd) {
+        seekTo(m_loopStart);
+        return;
     }
+    m_active->requestPosition();
+}
+
+void MprisController::onPositionRead(double seconds) {
+    if (m_demo || sender() != m_active) return;
+    if (m_sinceSeek.isValid() && m_sinceSeek.elapsed() < 350) return;
+    // Polling fast for a loop: keep the finer estimate unless it is really off,
+    // so whole-second players don't make the seam wander.
+    if (looping() && std::abs(seconds - livePosition()) < 1.0) return;
+    setPosition(seconds);
+}
+
+void MprisController::loopRange(double start, double end) {
+    if (m_demo || !m_active || !canSeek() || end - start < 0.5) return;
+    m_loopStart = std::max(0.0, start);
+    m_loopEnd = end;
+    m_loopTrack = m_active->trackId() + m_active->title();
+    emit loopChanged();
+    const double now = livePosition();
+    if (now < m_loopStart || now > m_loopEnd) seekTo(m_loopStart);
+    managePolling();
+}
+
+void MprisController::clearLoop() {
+    if (!looping()) return;
+    m_loopStart = m_loopEnd = -1.0;
+    emit loopChanged();
+    if (m_posTimer.isActive()) m_posTimer.setInterval(kPollMs);
 }
 
 void MprisController::fetchArt() {
@@ -207,9 +255,17 @@ void MprisController::fetchArt() {
 
     const QUrl u(url);
     if (u.isLocalFile() || url.startsWith(QLatin1Char('/'))) {
-        const QImage img(u.isLocalFile() ? u.toLocalFile() : url);
-        applyPalette(PaletteExtractor::extract(img));
-        emit artImageReady(img);
+        setArt(QImage(u.isLocalFile() ? u.toLocalFile() : url));
+        return;
+    }
+
+    // Some players hand the picture over inline: data:image/png;base64,...
+    if (u.scheme() == QLatin1String("data")) {
+        const qsizetype comma = url.indexOf(QLatin1Char(','));
+        QImage img;
+        if (comma > 0 && url.left(comma).endsWith(QLatin1String(";base64")))
+            img.loadFromData(QByteArray::fromBase64(url.mid(comma + 1).toLatin1()));
+        setArt(img);
         return;
     }
 
@@ -231,14 +287,18 @@ void MprisController::fetchArt() {
             }
             QImage img;
             img.loadFromData(reply->readAll());
-            applyPalette(PaletteExtractor::extract(img));
-            emit artImageReady(img);
+            setArt(img);
         });
         return;
     }
 
     applyPalette(PaletteExtractor::defaults());
     emit artImageReady(QImage());
+}
+
+void MprisController::setArt(const QImage &img) {
+    applyPalette(PaletteExtractor::extract(img));
+    emit artImageReady(img);
 }
 
 void MprisController::applyPalette(const Palette &p) {
@@ -285,7 +345,7 @@ void MprisController::loadDemo(int variant) {
     m_demo = true;
     m_demoVariant = variant;
     if (m_paletteAnim) m_paletteAnim->stop();  // freeze any in-flight cross-fade
-    m_position = 74.0;
+    m_position = 73.0;  // mid-line, so captures show the karaoke sweep
     Palette p;
     p.valid = true;
     if (variant == 1) {
@@ -352,6 +412,9 @@ double MprisController::length() const {
     if (m_demo) return 227.0;
     return m_active ? m_active->lengthSeconds() : 0.0;
 }
+QString MprisController::fileUrl() const {
+    return m_demo || !m_active ? QString() : m_active->fileUrl();
+}
 
 double MprisController::volume() const {
     if (m_demo) return 0.72;
@@ -389,10 +452,16 @@ void MprisController::previous() {
     if (m_active) m_active->previous();
 }
 void MprisController::seekTo(double seconds) {
-    if (m_active) m_active->seekTo(seconds);
+    if (m_demo || !m_active) return;
+    if (length() > 0) seconds = std::min(seconds, length());
+    m_active->seekTo(seconds, livePosition());
+    m_sinceSeek.restart();
+    // Show it at once. Plenty of players never announce a seek, and while paused
+    // nothing else would correct the bar.
+    setPosition(std::max(0.0, seconds));
 }
 void MprisController::seekBy(double seconds) {
-    if (m_active) m_active->seekBy(seconds);
+    seekTo(livePosition() + seconds);
 }
 
 }  // namespace vespera

@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.21)
 
 project(vespera
-    VERSION 0.2.1
+    VERSION 0.3.0
     DESCRIPTION "Standalone, distro-agnostic Linux music player companion"
     HOMEPAGE_URL "https://github.com/hamza-abdelmoumene/vespera"
     LANGUAGES CXX)
@@ -25,8 +25,8 @@ if(QT_KNOWN_POLICY_QTP0004)
     qt_policy(SET QTP0004 NEW)
 endif()
 
-qt_add_executable(vespera
-    src/main.cpp
+# Everything but main() and the QML, so the tests can link it too.
+qt_add_library(vespera_core STATIC
     src/core/OklchColor.h
     src/core/PaletteExtractor.h
     src/core/PaletteExtractor.cpp
@@ -37,6 +37,8 @@ qt_add_executable(vespera
     src/core/AppController.h
     src/core/AppController.cpp
     src/core/ControlAdaptor.h
+    src/core/Lrc.h
+    src/core/Lrc.cpp
     src/core/LyricsService.h
     src/core/LyricsService.cpp
     src/core/CavaService.h
@@ -49,7 +51,19 @@ qt_add_executable(vespera
     src/core/CoverStore.h
     src/core/CoverStore.cpp
     src/core/FrameWatch.h
+    src/core/SleepTimer.h
+    src/core/SleepTimer.cpp
+    src/core/JournalService.h
+    src/core/JournalService.cpp
+    src/core/CardService.h
+    src/core/CardService.cpp
 )
+target_include_directories(vespera_core PUBLIC src/core)
+target_compile_definitions(vespera_core PUBLIC VESPERA_VERSION="${PROJECT_VERSION}")
+target_link_libraries(vespera_core PUBLIC
+    Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::DBus Qt6::Network)
+
+qt_add_executable(vespera src/main.cpp)
 
 set_source_files_properties(qml/Theme.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
 
@@ -81,6 +95,8 @@ qt_add_qml_module(vespera
         qml/components/IconButton.qml
         qml/components/ThemePicker.qml
         qml/components/HelpOverlay.qml
+        qml/components/NightSky.qml
+        qml/components/Toast.qml
 )
 
 qt_add_resources(vespera "fonts"
@@ -95,19 +111,7 @@ qt_add_resources(vespera "fonts"
         assets/fonts/Rubik-Variable.ttf
 )
 
-target_compile_definitions(vespera PRIVATE
-    VESPERA_VERSION="${PROJECT_VERSION}"
-)
-
-target_link_libraries(vespera PRIVATE
-    Qt6::Core
-    Qt6::Gui
-    Qt6::Qml
-    Qt6::Quick
-    Qt6::QuickControls2
-    Qt6::DBus
-    Qt6::Network
-)
+target_link_libraries(vespera PRIVATE vespera_core Qt6::QuickControls2)
 
 include(GNUInstallDirs)
 install(TARGETS vespera
@@ -119,3 +123,20 @@ install(FILES packaging/icons/vespera.svg
     DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps)
 install(FILES packaging/io.github.hamza_abdelmoumene.vespera.metainfo.xml
     DESTINATION ${CMAKE_INSTALL_DATADIR}/metainfo)
+
+include(CTest)
+if(BUILD_TESTING)
+    find_package(Qt6 REQUIRED COMPONENTS Test)
+    qt_add_executable(vespera_tests tests/test_core.cpp)
+    target_link_libraries(vespera_tests PRIVATE vespera_core Qt6::Test)
+    target_compile_definitions(vespera_tests PRIVATE VESPERA_QML_DIR="${CMAKE_CURRENT_SOURCE_DIR}/qml")
+    # A private bus: the tests put a pretend player on it, and must neither see nor
+    # disturb the real one.
+    find_program(DBUS_RUN_SESSION dbus-run-session)
+    if(DBUS_RUN_SESSION)
+        add_test(NAME core COMMAND ${DBUS_RUN_SESSION} -- $<TARGET_FILE:vespera_tests>)
+    else()
+        add_test(NAME core COMMAND vespera_tests)
+    endif()
+    set_tests_properties(core PROPERTIES TIMEOUT 120 ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+endif()

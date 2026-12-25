@@ -1,5 +1,5 @@
 // D-Bus adaptor exposing org.vespera.Control on the running instance, so any
-// WM/DE can bind keys to `vespera toggle|show|hide|play-pause|next|prev`.
+// WM/DE can bind keys to `vespera toggle|show|hide|play-pause|next|prev|sleep|card`.
 #pragma once
 
 #include <QDBusAbstractAdaptor>
@@ -21,6 +21,9 @@ public slots:  // NOLINT — these are the exported D-Bus methods
     void PlayPause() { m_app->playPause(); }
     void Next() { m_app->next(); }
     void Previous() { m_app->previous(); }
+    void Sleep(int minutes) { m_app->sleepIn(minutes); }
+    QString SaveCard() { return m_app->saveCard(); }
+    QString Status() { return m_app->status(); }
 
 private:
     AppController *m_app;

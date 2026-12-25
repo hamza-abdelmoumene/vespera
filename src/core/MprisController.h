@@ -7,6 +7,7 @@
 #pragma once
 
 #include <QColor>
+#include <QElapsedTimer>
 #include <QHash>
 #include <QObject>
 #include <QString>
@@ -42,6 +43,12 @@ class MprisController : public QObject {
 
     Q_PROPERTY(double position READ position NOTIFY positionChanged)
     Q_PROPERTY(double length READ length NOTIFY activeChanged)
+    Q_PROPERTY(QString fileUrl READ fileUrl NOTIFY activeChanged)
+
+    // the stretch being repeated by loopRange(), or -1 / -1
+    Q_PROPERTY(double loopStart READ loopStart NOTIFY loopChanged)
+    Q_PROPERTY(double loopEnd READ loopEnd NOTIFY loopChanged)
+    Q_PROPERTY(bool looping READ looping NOTIFY loopChanged)
 
     Q_PROPERTY(double volume READ volume NOTIFY activeChanged)
     Q_PROPERTY(bool shuffle READ shuffle NOTIFY activeChanged)
@@ -72,7 +79,14 @@ public:
     bool canSeek() const;
 
     double position() const { return m_position; }
+    // Position right now, extrapolated from the last answer the player gave.
+    double livePosition() const;
     double length() const;
+    QString fileUrl() const;
+
+    double loopStart() const { return m_loopStart; }
+    double loopEnd() const { return m_loopEnd; }
+    bool looping() const { return m_loopEnd > m_loopStart; }
 
     double volume() const;
     bool shuffle() const;
@@ -90,6 +104,10 @@ public:
     Q_INVOKABLE void previous();
     Q_INVOKABLE void seekTo(double seconds);
     Q_INVOKABLE void seekBy(double seconds);
+    // Repeat [start, end) of the current track until cleared, the track changes,
+    // or the listener seeks out of it.
+    Q_INVOKABLE void loopRange(double start, double end);
+    Q_INVOKABLE void clearLoop();
     Q_INVOKABLE void setVolume(double v);
     Q_INVOKABLE void toggleShuffle();
     Q_INVOKABLE void cycleLoop();
@@ -104,6 +122,7 @@ signals:
     void playersChanged();
     void positionChanged();
     void paletteChanged();
+    void loopChanged();
     // The decoded cover image for the active track (null when there's no art),
     // used to feed the blurred backdrop. Emitted alongside palette extraction.
     void artImageReady(const QImage &image);
@@ -114,6 +133,7 @@ private slots:
     void onPlayerChanged();
     void onPlayerSeeked(double seconds);
     void pollPosition();
+    void onPositionRead(double seconds);
 
 private:
     void refreshPlayers();
@@ -126,11 +146,18 @@ private:
     void managePolling();
     void fetchArt();
     void applyPalette(const Palette &p);
+    void setPosition(double seconds);
+    void setArt(const QImage &img);
 
     QHash<QString, MprisPlayer *> m_players;  // service name -> player
     MprisPlayer *m_active = nullptr;
     QString m_lastArtUrl;
     double m_position = 0.0;
+    QElapsedTimer m_positionAge;
+    QElapsedTimer m_sinceSeek;  // answers sent before a seek landed are stale
+    double m_loopStart = -1.0;
+    double m_loopEnd = -1.0;
+    QString m_loopTrack;
 
     // Palette cross-fade: m_palette is the target, m_shown is what QML reads and
     // is animated toward the target over ~half a second so a track change washes

@@ -9,6 +9,8 @@
 #include <QString>
 #include <QVariantList>
 
+class QTimer;
+
 namespace vespera {
 
 class EqService : public QObject {
@@ -19,6 +21,7 @@ class EqService : public QObject {
 
 public:
     explicit EqService(QObject *parent = nullptr);
+    ~EqService() override;
 
     bool available() const { return m_available; }
     QVariantList bands() const;
@@ -37,13 +40,18 @@ signals:
 private:
     void loadState();
     void saveState();
-    void apply();  // write EasyEffects preset + load it live
+    void apply();    // schedule push(): dragging a slider changes gains many times a second
+    void push();     // save, write the EasyEffects preset, load it live
 
     bool m_available = false;
     int m_gains[10] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
     QString m_preset = QStringLiteral("Flat");
     QString m_statePath;
     QString m_presetPath;
+    QTimer *m_applyTimer = nullptr;
+    QTimer *m_loadTimer = nullptr;
+    bool m_serviceStarted = false;
+    bool m_demo = false;  // screenshots must never touch the real audio
 };
 
 }  // namespace vespera

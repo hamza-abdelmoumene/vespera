@@ -571,6 +571,10 @@ void ThemeManager::setLyricsBlockMode(bool v) {
     if (m_lyricsBlockMode == v) return;
     m_lyricsBlockMode = v; savePrefs(); emit changed();
 }
+void ThemeManager::setKaraokeOn(bool v) {
+    if (m_karaokeOn == v) return;
+    m_karaokeOn = v; savePrefs(); emit changed();
+}
 void ThemeManager::resetKnobs() {
     m_ovBlur = m_ovCoverOpacity = m_ovGrain = m_ovGlass = -1;
     m_accentHue = 0;
@@ -606,7 +610,10 @@ void ThemeManager::loadPrefs() {
     m_ovVignette = s.value(QStringLiteral("theme/ovVignette"), -1.0).toDouble();
     m_eqEffectOn = s.value(QStringLiteral("theme/eqEffectOn"), true).toBool();
     m_lyricsHidden = s.value(QStringLiteral("theme/lyricsHidden"), false).toBool();
+    m_karaokeOn = s.value(QStringLiteral("theme/karaokeOn"), true).toBool();
     m_lyricsBlockMode = s.value(QStringLiteral("theme/lyricsBlockMode"), true).toBool();
+    // like VESPERA_THEME: for the screenshot tooling, never written back
+    if (qEnvironmentVariableIsSet("VESPERA_LYRICS_LIST")) m_lyricsBlockMode = false;
 }
 void ThemeManager::savePrefs() {
     QSettings s;
@@ -627,6 +634,7 @@ void ThemeManager::savePrefs() {
     s.setValue(QStringLiteral("theme/ovVignette"), m_ovVignette);
     s.setValue(QStringLiteral("theme/eqEffectOn"), m_eqEffectOn);
     s.setValue(QStringLiteral("theme/lyricsHidden"), m_lyricsHidden);
+    s.setValue(QStringLiteral("theme/karaokeOn"), m_karaokeOn);
     s.setValue(QStringLiteral("theme/lyricsBlockMode"), m_lyricsBlockMode);
 }
 

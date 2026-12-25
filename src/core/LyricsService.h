@@ -3,6 +3,10 @@
 // search); NetEase is a fallback. LRC is parsed into timed lines; the current
 // line is found by binary search with a small fudge and a per-track offset that
 // is persisted (keyed by "artist - title").
+//
+// Lyrics are looked for close to home first: an .lrc beside a local audio file,
+// then the on-disk cache of everything fetched before, then the network. So
+// they appear at once for songs you replay, and offline. Resync skips the cache.
 #pragma once
 
 #include <QHash>
@@ -13,17 +17,14 @@
 #include <QStringList>
 #include <QVector>
 
+#include "Lrc.h"
+
 class QNetworkAccessManager;
 class QNetworkReply;
 class QTimer;
 class QUrl;
 
 namespace vespera {
-
-struct LyricLine {
-    qreal time = 0.0;
-    QString text;
-};
 
 class LyricsService : public QObject {
     Q_OBJECT
@@ -46,7 +47,8 @@ public:
     void setOffset(qreal value);
 
     Q_INVOKABLE void setTrack(const QString &artist, const QString &title,
-                              const QString &album = QString(), qreal duration = 0.0);
+                              const QString &album = QString(), qreal duration = 0.0,
+                              const QString &fileUrl = QString());
     Q_INVOKABLE void clearTrack();
     Q_INVOKABLE void refresh();
     Q_INVOKABLE void nudgeOffset(qreal delta) { setOffset(m_offset + delta); }
@@ -56,6 +58,13 @@ public:
     Q_INVOKABLE int indexForTime(qreal time) const;
     // Start time (with offset) of a line, for click-to-seek, or -1.
     Q_INVOKABLE qreal timeForIndex(int index) const;
+    // When a line gives way to the next (with offset), or -1 for the last one.
+    Q_INVOKABLE qreal endForIndex(int index) const;
+    // Karaoke: how many words of a line have been sung at `time` (2.5 = halfway
+    // through the third).
+    Q_INVOKABLE qreal wordsSung(int index, qreal time) const;
+    // The line's text, or "" when out of range.
+    Q_INVOKABLE QString lineAt(int index) const;
 
 signals:
     void loadingChanged();
@@ -67,6 +76,9 @@ signals:
 private:
     void scheduleLoad();
     void doLoad();
+    bool loadLocal();
+    void found(const QString &lrcText, const QVector<LyricLine> &lines);
+    QString cachePath() const;
     void tryLrclibGet(int reqId);
     void tryLrclibSearch(int reqId);
     void tryNetEase(int reqId);
@@ -78,8 +90,6 @@ private:
     void setLoading(bool value);
     void setLines(QVector<LyricLine> lines);
     void clearLines();  // keep old text but flip hasLyrics (so fades can run)
-
-    static QVector<LyricLine> parseLrc(const QString &text);
 
     // per-track offset persistence
     QString trackKey() const;
@@ -94,6 +104,8 @@ private:
     QString m_title;
     QString m_album;
     qreal m_duration = 0.0;
+    QString m_fileUrl;
+    bool m_skipCache = false;  // set by refresh(): the user wants a fresh copy
 
     QVector<LyricLine> m_lines;
     QStringList m_lyrics;

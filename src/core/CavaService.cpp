@@ -5,6 +5,12 @@
 #include <QProcess>
 #include <QSaveFile>
 #include <QStandardPaths>
+#include <QTimer>
+
+#ifdef Q_OS_LINUX
+#include <signal.h>
+#include <sys/prctl.h>
+#endif
 
 namespace vespera {
 
@@ -25,6 +31,7 @@ void CavaService::setActive(bool value) {
     if (m_active == value) return;
     m_active = value;
     emit activeChanged();
+    m_failures = 0;
     if (m_active && m_available)
         start();
     else
@@ -71,8 +78,28 @@ void CavaService::start() {
     writeConfig();
     m_proc = new QProcess(this);
     m_proc->setProcessChannelMode(QProcess::SeparateChannels);
+#ifdef Q_OS_LINUX
+    // Even if we crash or are killed outright, take cava along: left alone it
+    // would go on listening to the sound card for good.
+    m_proc->setChildProcessModifier([] { ::prctl(PR_SET_PDEATHSIG, SIGTERM); });
+#endif
     connect(m_proc, &QProcess::readyReadStandardOutput, this, &CavaService::onReadyRead);
+    connect(m_proc, &QProcess::finished, this, &CavaService::onExited);
+    connect(m_proc, &QProcess::errorOccurred, this, [this](QProcess::ProcessError e) {
+        if (e == QProcess::FailedToStart) onExited();
+    });
     m_proc->start(QStringLiteral("cava"), {QStringLiteral("-p"), m_configPath});
+}
+
+// cava quits when the audio server restarts or the output device goes away. Bring
+// it back rather than leave the spectrum frozen, but slower each time it fails.
+void CavaService::onExited() {
+    if (!m_proc) return;
+    stop();
+    if (!m_active || ++m_failures > 5) return;
+    QTimer::singleShot(1000 * m_failures, this, [this] {
+        if (m_active) start();
+    });
 }
 
 void CavaService::stop() {
@@ -105,6 +132,7 @@ void CavaService::onReadyRead() {
         m_buffer.remove(0, nl + 1);
     }
     if (lastFrame.isEmpty()) return;
+    m_failures = 0;
 
     const QList<QByteArray> parts = lastFrame.split(';');
     if (parts.size() < m_barCount) return;

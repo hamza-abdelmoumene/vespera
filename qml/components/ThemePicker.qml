@@ -297,6 +297,12 @@ Item {
                 }
                 ToggleRow {
                     width: parent.width
+                    label: "Karaoke: words light up"
+                    on: Style.karaokeOn
+                    onToggled: Style.karaokeOn = !Style.karaokeOn
+                }
+                ToggleRow {
+                    width: parent.width
                     label: "Hide lyrics pane"
                     on: Style.lyricsHidden
                     onToggled: Style.lyricsHidden = !Style.lyricsHidden
@@ -353,6 +359,12 @@ Item {
                     label: "Floating music notes"
                     on: Style.notesOn
                     onToggled: Style.notesOn = !Style.notesOn
+                }
+                ToggleRow {
+                    width: parent.width
+                    label: "Listening journal (this computer only)"
+                    on: Journal.enabled
+                    onToggled: Journal.enabled = !Journal.enabled
                 }
 
                 Item { width: 1; height: Theme.s2 }

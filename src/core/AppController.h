@@ -11,12 +11,22 @@
 
 namespace vespera {
 
+class CardService;
+class LyricsService;
 class MprisController;
+class SleepTimer;
 
 class AppController : public QObject {
     Q_OBJECT
 public:
     explicit AppController(MprisController *mpris, QObject *parent = nullptr);
+
+    // The services some commands need on top of the player.
+    void setServices(LyricsService *lyrics, SleepTimer *sleep, CardService *cards) {
+        m_lyrics = lyrics;
+        m_sleep = sleep;
+        m_cards = cards;
+    }
 
     Q_INVOKABLE QString version() const;
 
@@ -27,6 +37,9 @@ public:
     void playPause();
     void next();
     void previous();
+    void sleepIn(int minutes);  // 0 cancels
+    QString saveCard();         // path of the picture, or "" with nothing to draw
+    QString status() const;     // the current track and lyric, as JSON
 
 signals:
     void toggleRequested();
@@ -35,6 +48,9 @@ signals:
 
 private:
     MprisController *m_mpris;
+    LyricsService *m_lyrics = nullptr;
+    SleepTimer *m_sleep = nullptr;
+    CardService *m_cards = nullptr;
 };
 
 }  // namespace vespera

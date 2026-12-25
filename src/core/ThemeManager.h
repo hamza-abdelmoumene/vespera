@@ -124,6 +124,8 @@ class ThemeManager : public QObject {
     Q_PROPERTY(bool lyricsHidden READ lyricsHidden WRITE setLyricsHidden NOTIFY changed)
     Q_PROPERTY(bool lyricsBlockMode READ lyricsBlockMode WRITE setLyricsBlockMode NOTIFY changed)
 
+    Q_PROPERTY(bool karaokeOn READ karaokeOn WRITE setKaraokeOn NOTIFY changed)
+
     // bundled typography (registered in C++ so it's consistent on every distro)
     Q_PROPERTY(int fontChoice READ fontChoice WRITE setFontChoice NOTIFY changed)
     Q_PROPERTY(QString displayFamily READ displayFamily NOTIFY changed)
@@ -204,6 +206,8 @@ public:
     void setLyricsHidden(bool v);
     bool lyricsBlockMode() const { return m_lyricsBlockMode; }
     void setLyricsBlockMode(bool v);
+    bool karaokeOn() const { return m_karaokeOn; }
+    void setKaraokeOn(bool v);
 
     int fontChoice() const { return m_fontChoice; }
     void setFontChoice(int v);
@@ -269,6 +273,7 @@ private:
     qreal m_ovVignette = -1;         // -1 = follow theme, else absolute 0..1
     bool m_eqEffectOn = true;        // the EQ preset/band transition sweep
     bool m_lyricsHidden = false;     // user hid the lyrics pane
+    bool m_karaokeOn = true;         // words light up as they are sung
     bool m_lyricsBlockMode = true;   // lyrics rendered as big ASCII block letters
 
     // typography (families resolved from the bundled fonts registered at ctor)
