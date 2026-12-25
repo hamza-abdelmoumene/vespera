@@ -16,7 +16,9 @@
     <p>Features:</p>
     <ul>
       <li>MPRIS control with ranked active-player selection and browser de-prioritisation</li>
-      <li>Synced lyrics (lrclib) with click-to-seek and per-track offset</li>
+      <li>Synced lyrics that light up word by word, with click-to-seek, line looping and offline caching</li>
+      <li>A night sky of everything you have listened to, kept only on your computer</li>
+      <li>Lyric cards, and a sleep timer that fades the music out</li>
       <li>Audio visualizer powered by cava (optional)</li>
       <li>10-band equalizer applied through EasyEffects (optional)</li>
       <li>Album-derived theming and an animated starry backdrop</li>
@@ -28,8 +30,12 @@
 
   <screenshots>
     <screenshot type="default">
-      <caption>The expanded player with synced lyrics, visualizer and equalizer</caption>
-      <image>https://raw.githubusercontent.com/hamza-abdelmoumene/vespera/main/docs/screenshots/expanded.png</image>
+      <caption>The player with karaoke lyrics, visualizer and equalizer</caption>
+      <image>https://raw.githubusercontent.com/hamza-abdelmoumene/vespera/main/docs/screenshots/hero.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>The night sky: every song you have listened to, as a star</caption>
+      <image>https://raw.githubusercontent.com/hamza-abdelmoumene/vespera/main/docs/screenshots/night-sky.png</image>
     </screenshot>
     <screenshot>
       <caption>Compact now-playing layout</caption>
@@ -47,6 +53,12 @@
   <content_rating type="oars-1.1"/>
 
   <releases>
+    <release version="0.3.0" date="2026-12-25">
+      <description>
+        <p>Karaoke lyrics that light up word by word, a night sky of every song you have listened to, lyric cards, line looping, a sleep timer, offline lyrics, and status-bar output.</p>
+        <p>Fixes: lyrics in Korean, Arabic, Japanese and other scripts no longer show an empty panel, a frozen media player can no longer freeze Vespera, and a paused player shows its real position.</p>
+      </description>
+    </release>
     <release version="0.2.1" date="2026-09-30">
       <description>
         <p>Vespera now goes nearly idle when its window is on a hidden or special workspace: the visualizer and animations pause until it is shown again.</p>

@@ -11,6 +11,10 @@ finish-args:
   - --device=dri
   # synced lyrics (lrclib) over HTTPS
   - --share=network
+  # lyric cards
+  - --filesystem=xdg-pictures
+  # .lrc files beside local music
+  - --filesystem=xdg-music:ro
   # MPRIS: observe and control media players, own our control name
   - --talk-name=org.freedesktop.DBus
   - --talk-name=org.mpris.MediaPlayer2.*
@@ -25,9 +29,10 @@ modules:
     buildsystem: cmake-ninja
     config-opts:
       - -DCMAKE_BUILD_TYPE=Release
+      - -DBUILD_TESTING=OFF
     rename-icon: vespera
     rename-desktop-file: vespera.desktop
     sources:
       - type: git
         url: https://github.com/hamza-abdelmoumene/vespera.git
-        tag: v0.2.1
+        tag: v0.3.0
