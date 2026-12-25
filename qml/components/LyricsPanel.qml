@@ -37,7 +37,8 @@ GlassPanel {
         function onHasLyricsChanged() { root.pushFollow(); }
         function onOffsetChanged() { root.pushFollow(); }
     }
-    Connections { target: Style; function onKaraokeOnChanged() { root.pushFollow(); } ignoreUnknownSignals: true }
+    readonly property bool karaoke: Style.karaokeOn
+    onKaraokeChanged: root.pushFollow()
 
     // Loop one line, or stop if it is the one already looping.
     function toggleLoop(index) {

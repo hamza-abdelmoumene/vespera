@@ -7,6 +7,20 @@
       "source": "vespera",
       "command": "vespera",
       "timeoutSeconds": 1200
+    },
+    {
+      "id": "appimage",
+      "kind": "appimage",
+      "source": "https://github.com/hamza-abdelmoumene/vespera/releases/download/{tag}/vespera-{tag}-x86_64.AppImage",
+      "command": "vespera",
+      "systemPackages": [
+        "libgl1",
+        "libegl1",
+        "libopengl0",
+        "libxkbcommon0",
+        "libdbus-1-3",
+        "libfontconfig1"
+      ]
     }
   ]
 }
