@@ -36,9 +36,17 @@ stranger on Fedora GNOME just as well as on Arch with a tiling WM.
   recolours the **entire** room — backdrop, glass, orbs, equalizer, lyrics — with a
   smooth cross-fade on every track. Prefer a fixed mood? Ship-in themes include
   Ember, Obsidian, Velvet, Starlit, Noir, Aurora and Neon.
-- **🅰 Lyrics, your way.** A scrolling synced list you can click to seek — **or** big
-  **ASCII block-letter** karaoke, the way terminal ricers love it. One tap to switch,
-  or hide the pane entirely and go full-width.
+- **🎤 Karaoke lyrics.** Words light up as they are sung, in big **ASCII block letters**
+  or a scrolling list you can click to seek. Right-click a line to **loop** it until you
+  have the words down. Every script works, from Arabic to Korean, and lyrics you have
+  seen before load instantly and offline.
+- **✦ Your night sky.** Every song you really listen to becomes a **star**, in the colour
+  of its album and brighter the more you play it. Artists form constellations, and the
+  sky grows outward as you discover more. It lives in one file on your computer, and you
+  can switch it off.
+- **🖼 Lyric cards.** Press `C` to save the line being sung as a picture, set over the
+  album's own colours. It lands on your clipboard too.
+- **🌙 A sleep timer** that fades the music out, pauses it, and puts the volume back.
 - **🎚 A real 10-band equalizer** applied live through EasyEffects, with presets and a
   smooth **lightning-sweep** transition that ripples across the bands on every change.
 - **🫧 A living backdrop.** A softly-blurred album field with slow **floating orbs**
@@ -53,7 +61,8 @@ stranger on Fedora GNOME just as well as on Arch with a tiling WM.
 
 > **How this was built** — Vespera was written collaboratively with an AI coding
 > assistant; it is, honestly, *"vibe-coded."* It builds reproducibly in CI, contains
-> no telemetry, talks only to the session bus and public lyric APIs over HTTPS, and
+> no telemetry, talks only to the session bus, public lyric APIs and your player's cover-art
+> host over HTTPS, and
 > needs no elevated privileges. Read the source before use in sensitive contexts —
 > see [SECURITY.md](SECURITY.md).
 
@@ -69,9 +78,13 @@ stranger on Fedora GNOME just as well as on Arch with a tiling WM.
 
 <img src="docs/screenshots/equalizer.png" width="440" alt="Equalizer"> <img src="docs/screenshots/settings.png" width="440" alt="Settings">
 
-**Compact mini-player**
+**Your night sky** — everything you have listened to, artist by artist
 
-<img src="docs/screenshots/compact.png" width="240" alt="Compact">
+<img src="docs/screenshots/night-sky.png" width="880" alt="A dark sky where each star is a song and each cluster an artist">
+
+**A lyric card** · **Compact mini-player**
+
+<img src="docs/screenshots/lyric-card.png" width="330" alt="A saved lyric card"> <img src="docs/screenshots/compact.png" width="226" alt="Compact">
 
 </div>
 
@@ -134,11 +147,26 @@ vespera toggle          # show / hide the window
 vespera play-pause
 vespera next
 vespera prev
+vespera sleep 30        # fade out and pause in 30 minutes; `off` cancels
+vespera card            # save the current lyric as a picture, print its path
+
+# for scripts and status bars:
+vespera status          # Vesper Lake — Lantern Weather  ♪ a streetlight kept the second hand
+vespera status --json   # everything: track, position, lyric, accent colour
 ```
 
-**In the window:** `Space` play/pause · `←`/`→` seek · `N`/`P` next/prev · `?` help ·
-click a lyric to seek · toggle block-letter lyrics from the Lyrics header · open
-**Settings** (◈, top-right) to customize everything.
+**In the window**
+
+| Key | Does | Key | Does |
+|---|---|---|---|
+| `Space` | play / pause | `L` | loop the current line, or stop |
+| `←` `→` | seek 5 s | `C` | save a lyric card |
+| `↑` `↓` | volume | `S` | your night sky |
+| `N` `P` | next / previous | `?` | help |
+
+Click a lyric to jump to it, right-click to loop it. The toggle in the Lyrics header
+switches between block letters and the list, and **Settings** (◈, top-right) customizes
+everything.
 
 **Example Hyprland binds:**
 
@@ -146,6 +174,23 @@ click a lyric to seek · toggle block-letter lyrics from the Lyrics header · op
 bind = SUPER SHIFT, M, exec, vespera toggle
 bind = , XF86AudioPlay, exec, vespera play-pause
 ```
+
+**Live lyrics in Waybar:**
+
+```json
+"custom/vespera": {
+    "exec": "vespera status --waybar --follow",
+    "return-type": "json",
+    "max-length": 60,
+    "on-click": "vespera toggle"
+}
+```
+
+### Your own lyrics
+
+Put an `.lrc` file next to a song with the same name and Vespera uses it before anything
+online. Files with word timing (`<00:12.30>`) drive the karaoke sweep exactly; for the
+rest it is estimated from the syllables.
 
 ## Optional dependencies
 
@@ -162,7 +207,9 @@ gracefully when not. Run `vespera doctor` to see what's detected.
 Everything lives under XDG paths — nothing user-specific is hardcoded:
 
 - `~/.config/vespera/` — window geometry, theme + all customization knobs, cava/EQ state
-- `~/.local/share/vespera/` — per-track lyric offsets
+- `~/.local/share/vespera/` — per-track lyric offsets and the night sky (`journal.json`)
+- `~/.cache/vespera/` — lyrics seen before; safe to delete
+- `~/Pictures/Vespera/` — lyric cards
 - `~/.config/vespera/themes/*.json` — drop in your own themes (hot-reloaded)
 
 Every look setting is also a live control in the in-app **Settings** drawer.
@@ -170,19 +217,22 @@ Every look setting is also a live control in the in-app **Settings** drawer.
 ## Building from source
 
 Requires **Qt 6.5+** (Core, Gui, Qml, Quick, QuickControls2, DBus, Network),
-CMake 3.21+, and a C++20 compiler.
+CMake 3.21+, and a C++20 compiler. Ubuntu 24.04 ships Qt 6.4: use the AppImage there.
 
 ```sh
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build build
 ./build/vespera
+ctest --test-dir build      # tests, with a pretend player on a private D-Bus
 ```
 
 ```sh
 # Arch
 sudo pacman -S --needed base-devel cmake ninja qt6-base qt6-declarative
 # Debian / Ubuntu
-sudo apt install build-essential cmake ninja-build qt6-base-dev qt6-declarative-dev
+sudo apt install build-essential cmake ninja-build qt6-base-dev qt6-declarative-dev \
+  qml6-module-qt{core,qml,qml-workerscript,quick,quick-window,quick-layouts} \
+  qml6-module-qtquick-{controls,templates,effects}
 # Fedora
 sudo dnf install gcc-c++ cmake ninja-build qt6-qtbase-devel qt6-qtdeclarative-devel
 ```

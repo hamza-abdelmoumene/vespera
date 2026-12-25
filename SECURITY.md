@@ -23,16 +23,20 @@ Vespera is a media *controller*, and its attack surface is intentionally small:
 - **Session bus only.** It speaks MPRIS on the D-Bus *session* bus to observe and
   control media players, and owns `org.vespera.Vespera` for its own IPC. It does
   not touch the system bus.
-- **Network use is limited to lyric lookups** over HTTPS to `lrclib.net` (and, as
-  a fallback, `music.163.com`). Only the current track's artist/title/album and
+- **Network use is limited to lyric lookups and cover art.** Lyrics come over HTTPS
+  from `lrclib.net` (and, as a fallback, `music.163.com`); the cover is fetched from
+  whatever address your player publishes for it. Only the current track's artist/title/album and
   duration are sent, as query parameters, to fetch lyrics. There is **no
   telemetry, no analytics, and no account**.
 - **No shell interpolation.** External programs (`cava`, `easyeffects`) are
   launched with explicit argument lists via `QProcess`, never through a shell, so
   metadata cannot be interpreted as commands.
-- **Writes only to XDG paths** it owns (`~/.config/vespera`,
-  `~/.local/share/vespera`, and the EasyEffects presets directory) using atomic
-  saves.
+- **Your listening journal stays on your computer.** The night sky is one file,
+  `~/.local/share/vespera/vespera/journal.json`, readable only by you. It is never sent
+  anywhere, and can be cleared or switched off in the app.
+- **Writes only to XDG paths** it owns (`~/.config/vespera`, `~/.local/share/vespera`,
+  `~/.cache/vespera`), the EasyEffects presets directory, and `~/Pictures/Vespera` when
+  you save a lyric card, using atomic saves.
 
 ## About the install script
 
