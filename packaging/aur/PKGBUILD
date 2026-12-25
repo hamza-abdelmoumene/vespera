@@ -12,7 +12,7 @@ optdepends=('cava: audio visualizer'
             'easyeffects: 10-band equalizer')
 source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
 # Update with: makepkg -g   (or updpkgsums) after the tag is published.
-sha256sums=('d00212edfaead47dc598178d26f290b7a1faa9ef93b5f8ff793caf4c89170cb0')
+sha256sums=('9a6048037a416c04b3311b198c3cf77a824866f28e1ee6aa730174aeb2c80a53')
 
 build() {
     cmake -S "$pkgname-$pkgver" -B build -G Ninja \

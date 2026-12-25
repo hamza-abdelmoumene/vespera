@@ -41,8 +41,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   sharing word tags, `[offset:]` and old encodings are read properly, and a sung line
   that merely contains a word like "mixing" is no longer dropped as a credit.
 - Wide covers (video thumbnails) were squashed on the disc.
-- The installer left out Qt's runtime modules on Debian and Ubuntu, so the app it built
-  could not start. It now also says so when Qt is too old.
+- The installer failed deep inside the build when Qt was older than 6.5. It now says so
+  first, and names the Qt modules it needs on Debian and Ubuntu instead of relying on
+  them being pulled in.
 - The block letter `I` looked exactly like `]`.
 
 ## [0.2.1] - 2026-09-30
